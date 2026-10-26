@@ -34,7 +34,10 @@ export function mergeBatch(previous:NewsResult|null,fresh:NewsResult):NewsResult
 }
 
 async function refreshNewsBatch(batch:number,fetcher:typeof fetch){
- const fresh=await collectNews(fetcher,feeds.slice(batch*NEWS_BATCH_SIZE,(batch+1)*NEWS_BATCH_SIZE));
+ const group=feeds.slice(batch*NEWS_BATCH_SIZE,(batch+1)*NEWS_BATCH_SIZE);let fresh=await collectNews(fetcher,group);
+ // 個別來源偶爾逾時或拒絕（例如自由時報），失敗的來源再試一次，成功的結果併回本批。
+ const failed=group.filter(f=>fresh.sources.find(s=>s.id===f.id)?.status!=='ok');
+ if(failed.length&&failed.length<group.length){const retry=await collectNews(fetcher,failed);const sources=fresh.sources.map(s=>retry.sources.find(r=>r.id===s.id)??s);fresh={articles:dropAggregatorDuplicates([...fresh.articles,...retry.articles]),sources,retrievedAt:fresh.retrievedAt,stale:sources.some(s=>s.status!=='ok')}}
  if(!fresh.sources.some(s=>s.status==='ok'))throw new Error(`news batch ${batch} unavailable`);
  const previous=await readShared<NewsResult>(KEYS.newsBatch(batch));
  await writeShared(KEYS.newsBatch(batch),mergeBatch(previous?.data??null,fresh));

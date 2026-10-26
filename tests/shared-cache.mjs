@@ -48,6 +48,13 @@ try{
  const kv2=fakeKV();cache.setSharedStore(kv2);
  globalThis.fetch=async url=>{if(String(url).includes('STOCK_DAY_ALL'))return Response.json(Array.from({length:12},(_,i)=>({Code:String(2330+i),Name:'t',Date:'1151022',ClosingPrice:'100',Change:'1'})));throw Error('offline')};
  const results=await refresh.refreshShared(new Date(Date.UTC(2026,9,27,1,30)));
+
+ // 新聞批次重試：第一次失敗的來源再試一次，成功後與第一次成功的來源一起寫入
+ const kv3=fakeKV();cache.setSharedStore(kv3);const rss=t=>`<rss><channel><item><title>${t}</title><link>https://www.cna.com.tw/news/${encodeURIComponent(t)}.aspx</link><pubDate>Mon, 26 Oct 2026 08:00:00 GMT</pubDate></item></channel></rss>`;
+ const group0=feeds.slice(0,NEWS_BATCH_SIZE);const flaky=group0[1].url;let flakyCalls=0;
+ globalThis.fetch=async url=>{if(String(url)===flaky&&++flakyCalls===1)throw Error('timeout');const f=group0.find(f=>f.url===String(url));if(!f)throw Error('offline');return new Response(f.hosts.includes('cna.com.tw')?rss(f.id):'<rss><channel></channel></rss>')};
+ const r0=await refresh.refreshShared(new Date(Date.UTC(2026,9,27,1,0)));assert.ok(r0[0].startsWith('news:0'));const b0=JSON.parse(kv3.data.get('news:batch:0')).data;
+ assert.equal(flakyCalls,2);assert.ok(b0.articles.some(a=>a.sourceId===group0[0].id));assert.ok(b0.articles.some(a=>a.sourceId===group0[1].id));assert.equal(b0.sources.find(s=>s.id===group0[1].id).status,'ok');
  assert.ok(results.includes('taiwan 12'));assert.equal(results.filter(r=>r.startsWith('failed: news batch')).length,3);assert.ok(kv2.data.has('taiwan:quotes'));assert.ok(![...kv2.data.keys()].some(k=>k.startsWith('news:')));
 }finally{globalThis.fetch=realFetch;cache.setSharedStore(undefined)}
 console.log('Passed: cron rotation within subrequest limits, batch merge with stale sources, shared-cache freshness, live fallback, stale fallback and scheduled refresh writes.');
