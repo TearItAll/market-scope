@@ -1,0 +1,70 @@
+import {collectNews} from './news-service';
+import {feeds,NEWS_BATCH_SIZE} from './news-catalog';
+import {dropAggregatorDuplicates} from './news-merge';
+import type {NewsResult} from './news-types';
+import {curated} from './market-catalog';
+import {fetchChart,toQuote,yahooSymbol,type GlobalQuote} from './global-data';
+import type {HistoryPoint} from './market-data';
+import {fetchOverview,fetchTaiwanQuotes} from './taiwan-data';
+import {KEYS,readShared,writeShared} from './shared-cache';
+
+// 排程每 10 分鐘執行一次（vite.config.ts 的 triggers.crons）。Workers 免費方案每次執行最多 50 個對外請求、
+// CPU 時間很短，所以依「第幾個 10 分鐘」輪流更新：每個新聞批次 30 分鐘更新一次，每次執行約 30–40 個請求。
+export const NEWS_BATCHES=Math.ceil(feeds.length/NEWS_BATCH_SIZE);
+export function plan(time:Date){
+ const slot=Math.floor(time.getUTCMinutes()/10)%6;
+ return {
+  newsBatches:Array.from({length:NEWS_BATCHES},(_,b)=>b).filter(b=>b%3===slot%3),
+  globalQuotes:slot%2===0,
+  taiwan:slot===0||slot===3,
+  overview:slot===1,
+  globalHistories:slot===1,
+ };
+}
+
+// 新批次結果併入舊的：本次成功的來源用新資料；失敗的來源保留舊文章並標示 stale，取得時間不前進。
+export function mergeBatch(previous:NewsResult|null,fresh:NewsResult):NewsResult{
+ const ok=new Set(fresh.sources.filter(s=>s.status==='ok').map(s=>s.id));
+ const oldSources=new Map((previous?.sources??[]).map(s=>[s.id,s]));
+ const kept=(previous?.articles??[]).filter(a=>!ok.has(a.sourceId)&&fresh.sources.some(s=>s.id===a.sourceId));
+ const sources=fresh.sources.map(s=>{if(s.status==='ok')return s;const old=oldSources.get(s.id);return old?.count?{...old,status:'stale' as const}:s});
+ const byURL=new Map([...fresh.articles,...kept].map(a=>[a.url,a]));
+ const articles=dropAggregatorDuplicates([...byURL.values()]).sort((a,b)=>(Date.parse(b.publishedAt??'')||0)-(Date.parse(a.publishedAt??'')||0));
+ return {articles,sources,retrievedAt:sources.map(s=>s.retrievedAt).filter((d):d is string=>!!d).sort().at(-1)??fresh.retrievedAt,stale:sources.some(s=>s.status!=='ok')};
+}
+
+async function refreshNewsBatch(batch:number,fetcher:typeof fetch){
+ const fresh=await collectNews(fetcher,feeds.slice(batch*NEWS_BATCH_SIZE,(batch+1)*NEWS_BATCH_SIZE));
+ if(!fresh.sources.some(s=>s.status==='ok'))throw new Error(`news batch ${batch} unavailable`);
+ const previous=await readShared<NewsResult>(KEYS.newsBatch(batch));
+ await writeShared(KEYS.newsBatch(batch),mergeBatch(previous?.data??null,fresh));
+ return `news:${batch} ${fresh.sources.filter(s=>s.status==='ok').length}/${fresh.sources.length}`;
+}
+
+const globalSymbols=()=>curated.map(a=>a.symbol).filter(s=>yahooSymbol(s));
+async function refreshGlobalQuotes(fetcher:typeof fetch){
+ const symbols=globalSymbols();const results=await Promise.allSettled(symbols.map(async s=>{const {points,meta}=await fetchChart(s,'5d',fetcher);return toQuote(points,meta)}));
+ const fresh=results.flatMap(r=>r.status==='fulfilled'&&r.value?[r.value]:[]);if(!fresh.length)throw new Error('global quotes unavailable');
+ const previous=await readShared<Record<string,GlobalQuote>>(KEYS.globalQuotes);const merged={...(previous?.data??{}),...Object.fromEntries(fresh.map(q=>[q.symbol,q]))};
+ await writeShared(KEYS.globalQuotes,merged);return `global quotes ${fresh.length}/${symbols.length}`;
+}
+async function refreshGlobalHistories(fetcher:typeof fetch){
+ const symbols=globalSymbols();const results=await Promise.allSettled(symbols.map(async s=>[s,(await fetchChart(s,'1y',fetcher)).points] as const));
+ const fresh=results.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);if(!fresh.length)throw new Error('global histories unavailable');
+ const previous=await readShared<Record<string,HistoryPoint[]>>(KEYS.globalHistories);await writeShared(KEYS.globalHistories,{...(previous?.data??{}),...Object.fromEntries(fresh)});
+ return `global histories ${fresh.length}/${symbols.length}`;
+}
+async function refreshTaiwan(){const value=await fetchTaiwanQuotes();await writeShared(KEYS.taiwan,value);return `taiwan ${value.quotes.length}`}
+async function refreshOverview(){const value=await fetchOverview();await writeShared(KEYS.overview,value);return 'overview'}
+
+/** 排程入口：回傳每項工作的結果，失敗的工作不影響其他工作。 */
+export async function refreshShared(time=new Date(),fetcher:typeof fetch=fetch){
+ const p=plan(time);const jobs:Promise<string>[]=[
+  ...p.newsBatches.map(b=>refreshNewsBatch(b,fetcher)),
+  ...(p.globalQuotes?[refreshGlobalQuotes(fetcher)]:[]),
+  ...(p.globalHistories?[refreshGlobalHistories(fetcher)]:[]),
+  ...(p.taiwan?[refreshTaiwan()]:[]),
+  ...(p.overview?[refreshOverview()]:[])];
+ const results=await Promise.allSettled(jobs);
+ return results.map(r=>r.status==='fulfilled'?r.value:`failed: ${r.reason instanceof Error?r.reason.message:String(r.reason)}`);
+}

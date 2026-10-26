@@ -1,3 +1,12 @@
-import {upstream,date,number} from '@/lib/market-data';
-let cache:{value:unknown;expiry:number}|null=null;
-export async function GET(){if(cache&&cache.expiry>Date.now())return Response.json(cache.value);const results=await Promise.allSettled([upstream('https://openapi.twse.com.tw/v1/indicesReport/MI_5MINS_HIST'),upstream('https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL')]);const rows=results[0].status==='fulfilled'&&Array.isArray(results[0].value)?results[0].value:[];const points=rows.map(r=>({date:date(r.Date),close:number(r.ClosingIndex)})).filter(r=>r.date&&r.close!==null).sort((a,b)=>a.date.localeCompare(b.date));const last=points.at(-1),prev=points.at(-2);const values=results[1].status==='fulfilled'&&Array.isArray(results[1].value)?results[1].value:[];const valuations=values.map(r=>({code:r.Code,date:date(r.Date),pe:number(r.PEratio),pb:number(r.PBratio),yield:number(r.DividendYield)}));const value={index:last?{...last,change:prev?last.close!-prev.close!:null,percent:prev&&prev.close!>0?(last.close!/prev.close!-1)*100:null}:null,valuations,partial:results.some(r=>r.status==='rejected'),retrievedAt:new Date().toISOString()};if(!last&&!valuations.length)return Response.json({error:'市場資訊暫時無法取得。'},{status:502});cache={value,expiry:Date.now()+900000};return Response.json(value,{headers:{'Cache-Control':'private, max-age=300'}})}
+import {fetchOverview,type Overview} from '@/lib/taiwan-data';
+import {KEYS,ageMinutes,readShared} from '@/lib/shared-cache';
+// 記憶體 15 分鐘 → 共用快取 70 分鐘內 → 即時 → 即時失敗時用任何時間的共用快取。
+let cache:{value:Overview;expiry:number}|null=null;
+const ok=(v:Overview,source:string)=>Response.json(v,{headers:{'Cache-Control':'private, max-age=300','X-Market-Cache':source}});
+export async function GET(){
+ if(cache&&cache.expiry>Date.now())return ok(cache.value,'memory');
+ const shared=await readShared<Overview>(KEYS.overview);
+ if(shared&&ageMinutes(shared)<70){cache={value:shared.data,expiry:Date.now()+900000};return ok(shared.data,'shared')}
+ try{const value=await fetchOverview();cache={value,expiry:Date.now()+900000};return ok(value,'live')}
+ catch{if(shared)return ok({...shared.data,partial:true},'shared-stale');return Response.json({error:'市場資訊暫時無法取得。'},{status:502})}
+}
