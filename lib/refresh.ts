@@ -42,14 +42,17 @@ async function refreshNewsBatch(batch:number,fetcher:typeof fetch){
 }
 
 const globalSymbols=()=>curated.map(a=>a.symbol).filter(s=>yahooSymbol(s));
+// Workers 每次執行同時只能開 6 個對外連線，多的會排隊；請求的逾時從送出前就開始計時，排在後面的會逾時。
+// 所以分組送出，每組最多 6 個，前一組結束才送下一組。
+async function inGroups<T,R>(items:T[],size:number,run:(item:T)=>Promise<R>){const out:PromiseSettledResult<R>[]=[];for(let i=0;i<items.length;i+=size)out.push(...await Promise.allSettled(items.slice(i,i+size).map(run)));return out}
 async function refreshGlobalQuotes(fetcher:typeof fetch){
- const symbols=globalSymbols();const results=await Promise.allSettled(symbols.map(async s=>{const {points,meta}=await fetchChart(s,'5d',fetcher);return toQuote(points,meta)}));
+ const symbols=globalSymbols();const results=await inGroups(symbols,6,async s=>{const {points,meta}=await fetchChart(s,'5d',fetcher);return toQuote(points,meta)});
  const fresh=results.flatMap(r=>r.status==='fulfilled'&&r.value?[r.value]:[]);if(!fresh.length)throw new Error('global quotes unavailable');
  const previous=await readShared<Record<string,GlobalQuote>>(KEYS.globalQuotes);const merged={...(previous?.data??{}),...Object.fromEntries(fresh.map(q=>[q.symbol,q]))};
  await writeShared(KEYS.globalQuotes,merged);return `global quotes ${fresh.length}/${symbols.length}`;
 }
 async function refreshGlobalHistories(fetcher:typeof fetch){
- const symbols=globalSymbols();const results=await Promise.allSettled(symbols.map(async s=>[s,(await fetchChart(s,'1y',fetcher)).points] as const));
+ const symbols=globalSymbols();const results=await inGroups(symbols,6,async s=>[s,(await fetchChart(s,'1y',fetcher)).points] as const);
  const fresh=results.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);if(!fresh.length)throw new Error('global histories unavailable');
  const previous=await readShared<Record<string,HistoryPoint[]>>(KEYS.globalHistories);await writeShared(KEYS.globalHistories,{...(previous?.data??{}),...Object.fromEntries(fresh)});
  return `global histories ${fresh.length}/${symbols.length}`;
@@ -57,14 +60,15 @@ async function refreshGlobalHistories(fetcher:typeof fetch){
 async function refreshTaiwan(){const value=await fetchTaiwanQuotes();await writeShared(KEYS.taiwan,value);return `taiwan ${value.quotes.length}`}
 async function refreshOverview(){const value=await fetchOverview();await writeShared(KEYS.overview,value);return 'overview'}
 
-/** 排程入口：回傳每項工作的結果，失敗的工作不影響其他工作。 */
+/** 排程入口：工作依序執行（每批新聞本身 6 個來源並行，剛好是連線上限），失敗的工作不影響其他工作。 */
 export async function refreshShared(time=new Date(),fetcher:typeof fetch=fetch){
- const p=plan(time);const jobs:Promise<string>[]=[
-  ...p.newsBatches.map(b=>refreshNewsBatch(b,fetcher)),
-  ...(p.globalQuotes?[refreshGlobalQuotes(fetcher)]:[]),
-  ...(p.globalHistories?[refreshGlobalHistories(fetcher)]:[]),
-  ...(p.taiwan?[refreshTaiwan()]:[]),
-  ...(p.overview?[refreshOverview()]:[])];
- const results=await Promise.allSettled(jobs);
- return results.map(r=>r.status==='fulfilled'?r.value:`failed: ${r.reason instanceof Error?r.reason.message:String(r.reason)}`);
+ const p=plan(time);const jobs:(()=>Promise<string>)[]=[
+  ...p.newsBatches.map(b=>()=>refreshNewsBatch(b,fetcher)),
+  ...(p.globalQuotes?[()=>refreshGlobalQuotes(fetcher)]:[]),
+  ...(p.globalHistories?[()=>refreshGlobalHistories(fetcher)]:[]),
+  ...(p.taiwan?[()=>refreshTaiwan()]:[]),
+  ...(p.overview?[()=>refreshOverview()]:[])];
+ const results:string[]=[];
+ for(const job of jobs){try{results.push(await job())}catch(e){results.push(`failed: ${e instanceof Error?e.message:String(e)}`)}}
+ return results;
 }
