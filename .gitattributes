@@ -1,0 +1,2 @@
+# 期交所 fixture 是原始 Big5 位元組，不能做換行轉換
+tests/fixtures/*.csv binary

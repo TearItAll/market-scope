@@ -1,0 +1,3 @@
+import {normalizeFunds,type Fund} from '@/lib/etf-data';import {upstream} from '@/lib/market-data';
+let cache:{funds:Fund[];expiry:number;retrievedAt:string}|null=null;
+export async function GET(){try{if(!cache||cache.expiry<Date.now()){const data=await upstream('https://openapi.twse.com.tw/v1/opendata/t187ap47_L');if(!Array.isArray(data))throw Error();const funds=normalizeFunds(data);if(funds.length<10)throw Error();cache={funds,expiry:Date.now()+3600000,retrievedAt:new Date().toISOString()}}return Response.json({...cache,expiry:undefined},{headers:{'Cache-Control':'private, max-age=1800'}})}catch{return Response.json({error:'基金基本資料暫時無法更新。'},{status:502})}}

@@ -1,0 +1,13 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {LineChart,RefreshCw,ArrowUpRight as External} from 'lucide-react';
+const link=(s:string)=>`https://tw.tradingview.com/chart/?symbol=${encodeURIComponent(s)}`;
+export default function MarketWidget({kind,config,height=420,assetSymbol,onRetryVersion=0}:{kind:string;config:Record<string,unknown>;height?:number;assetSymbol?:string;onRetryVersion?:number}){
+ const ref=useRef<HTMLDivElement>(null);const [state,setState]=useState('loading');const [retry,setRetry]=useState(0);const json=JSON.stringify(config);
+ useEffect(()=>{const root=ref.current;if(!root)return;setState('loading');root.replaceChildren();const container=document.createElement('div');container.className='tradingview-widget-container';container.style.height='100%';container.style.width='100%';const inner=document.createElement('div');inner.className='tradingview-widget-container__widget';inner.style.height='calc(100% - 28px)';inner.style.width='100%';container.appendChild(inner);const credit=document.createElement('div');credit.className='tv-credit';const a=document.createElement('a');a.href=assetSymbol?link(assetSymbol):'https://tw.tradingview.com/markets/';a.target='_blank';a.rel='noopener nofollow';a.textContent='行情與圖表由 TradingView 提供 ↗';credit.appendChild(a);container.appendChild(credit);root.appendChild(container);
+ const script=document.createElement('script');script.src=`https://s3.tradingview.com/external-embedding/embed-widget-${kind}.js`;script.async=true;script.textContent=json;script.onerror=()=>setState('error');container.appendChild(script);
+ const observer=new MutationObserver(()=>{if(container.querySelector('iframe'))setState('embedded')});observer.observe(container,{childList:true,subtree:true});const timeout=setTimeout(()=>{if(!container.querySelector('iframe'))setState('error')},14000);
+ return ()=>{observer.disconnect();clearTimeout(timeout);script.onerror=null;root.replaceChildren()};},[kind,json,retry,assetSymbol,onRetryVersion]);
+ return <div className="widget-shell" style={{height}}><div ref={ref} className="widget-root"/>{state!=='embedded'&&<div className="widget-empty"><LineChart size={28}/><b>{state==='loading'?'正在載入行情圖表…':'圖表暫時無法載入'}</b><p>{state==='loading'?'通常需要幾秒鐘；行情可能延遲。':'請確認網路，或直接前往資料來源查看。'}</p>{state==='error'&&<div className="actions"><button className="btn sm" onClick={()=>setRetry(r=>r+1)}><RefreshCw size={14}/>重試</button><a className="btn sm primary" href={assetSymbol?link(assetSymbol):'https://tw.tradingview.com/markets/'} target="_blank" rel="noopener noreferrer">開啟原始行情<External size={14}/></a></div>}</div>}</div>
+}
+

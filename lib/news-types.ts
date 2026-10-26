@@ -1,0 +1,6 @@
+export type NewsTopic='taiwan'|'world'|'finance'|'technology'|'energy';
+export type Article={id:string;title:string;url:string;summary:string;publishedAt:string|null;timestampKind?:'published'|'updated';publisher:string;sourceId:string;language:'zh'|'en';topics:NewsTopic[];symbols:string[]};
+export type SourceStatus={id:string;name:string;publisher:string;url:string;status:'ok'|'stale'|'error';count:number;retrievedAt:string|null};
+export type NewsResult={articles:Article[];sources:SourceStatus[];retrievedAt:string;stale:boolean};
+export const topicLabels:Record<NewsTopic,string>={taiwan:'台灣',world:'國際',finance:'財經',technology:'科技',energy:'能源'};
+export const assetMentions=[{symbol:'TWSE:2330',name:'台積電',terms:['台積電','TSMC'],category:'tw'},{symbol:'TWSE:2317',name:'鴻海',terms:['鴻海','Foxconn'],category:'tw'},{symbol:'TWSE:2454',name:'聯發科',terms:['聯發科','MediaTek'],category:'tw'},{symbol:'NASDAQ:NVDA',name:'輝達',terms:['輝達','Nvidia'],category:'us'},{symbol:'NASDAQ:AAPL',name:'蘋果',terms:['蘋果','Apple','iPhone'],category:'us'},{symbol:'NASDAQ:TSLA',name:'特斯拉',terms:['特斯拉','Tesla'],category:'us'},{symbol:'NASDAQ:MSFT',name:'微軟',terms:['微軟','Microsoft'],category:'us'},{symbol:'NYMEX:CL1!',name:'WTI 原油',terms:['油價','原油','石油','crude oil','oil prices'],category:'oil'}] as const;
