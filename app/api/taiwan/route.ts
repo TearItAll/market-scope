@@ -1,12 +1,13 @@
-import {normalize,upstream,type Quote} from '@/lib/market-data';
-let cache:{quotes:Quote[];retrievedAt:string;expiry:number}|null=null;
-let pending:Promise<{quotes:Quote[];retrievedAt:string;expiry:number}>|null=null;
+import {fetchTaiwanQuotes,type TaiwanQuotes} from '@/lib/taiwan-data';
+import {KEYS,ageMinutes,readShared} from '@/lib/shared-cache';
+// 記憶體快取 15 分鐘 → 共用快取 40 分鐘內 → 即時讀取 → 即時失敗時用任何時間的共用快取（標示 stale）。
+let cache:(TaiwanQuotes&{expiry:number})|null=null;
+let pending:Promise<TaiwanQuotes>|null=null;
+const ok=(v:TaiwanQuotes,stale:boolean,source:string)=>Response.json({quotes:v.quotes,retrievedAt:v.retrievedAt,source:'TWSE',stale},{headers:{'Cache-Control':'public, max-age=300','X-Market-Cache':source}});
 export async function GET(){
- try{
- if(!cache||cache.expiry<Date.now()){
- pending??=(async()=>{ const rows=await upstream('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL');if(!Array.isArray(rows))throw new Error('format');const quotes=normalize(rows);if(quotes.length<10)throw new Error('empty');return {quotes,retrievedAt:new Date().toISOString(),expiry:Date.now()+900000};})();
- try{cache=await pending;}finally{pending=null;}
- }
- return Response.json({quotes:cache.quotes,retrievedAt:cache.retrievedAt,source:'TWSE',stale:false},{headers:{'Cache-Control':'public, max-age=300'}});
- }catch{return Response.json({error:'證交所資料暫時無法取得，請稍後重試。',source:'TWSE'},{status:502,headers:{'Cache-Control':'no-store'}});}
+ if(cache&&cache.expiry>Date.now())return ok(cache,false,'memory');
+ const shared=await readShared<TaiwanQuotes>(KEYS.taiwan);
+ if(shared&&ageMinutes(shared)<40&&shared.data.quotes?.length){cache={...shared.data,expiry:Date.now()+900000};return ok(shared.data,false,'shared')}
+ try{pending??=fetchTaiwanQuotes();try{const v=await pending;cache={...v,expiry:Date.now()+900000};return ok(v,false,'live')}finally{pending=null}}
+ catch{if(shared?.data.quotes?.length)return ok(shared.data,true,'shared-stale');return Response.json({error:'證交所資料暫時無法取得，請稍後重試。',source:'TWSE'},{status:502,headers:{'Cache-Control':'no-store'}})}
 }

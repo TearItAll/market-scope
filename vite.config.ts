@@ -17,6 +17,8 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 const localBindingConfig = {
   main: "./build/sites-worker.ts",
   compatibility_flags: ["nodejs_compat"],
+  // 共用快取（lib/shared-cache.ts）：排程每 10 分鐘把新聞與行情寫入，API 優先讀取。
+  kv_namespaces: [{ binding: "CACHE", id: "469c52361fb742d5b3d0072628badeb4" }],
   d1_databases: d1
     ? [
         {
@@ -71,7 +73,7 @@ export default defineConfig(async ({ command }) => {
           ...localBindingConfig,
           // 正式建置：靜態檔也先經過 Worker 的密碼檢查（build/sites-worker.ts），再由 ASSETS 提供。
           // 開發伺服器不能設定，否則 Vite 自己的 CSS／模組請求會先進 Worker 而 404。
-          ...(command === "build" ? { assets: { binding: "ASSETS", run_worker_first: true } } : {}),
+          ...(command === "build" ? { assets: { binding: "ASSETS", run_worker_first: true }, triggers: { crons: ["*/10 * * * *"] } } : {}),
           ...(command === "serve"
             ? {
                 services: [

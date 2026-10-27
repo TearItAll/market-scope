@@ -1,6 +1,7 @@
 import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
+import { refreshShared } from "../lib/refresh";
 
 // 私人網站：以 HTTP Basic 驗證保護所有頁面與 API（帳號不限，只比對密碼）。
 // 密碼存在 Cloudflare secret，不進入程式碼；未設定時拒絕存取，避免部署後意外公開。
@@ -80,5 +81,11 @@ export default {
     }
     const response = await runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
     return import.meta.env.DEV ? response : privateCache(response);
+  },
+  // Cloudflare 排程（每 10 分鐘）：在背景更新共用快取，結果寫入 Workers 日誌。
+  scheduled(controller: ScheduledController, _env: Cloudflare.Env, ctx: ExecutionContext) {
+    ctx.waitUntil(
+      refreshShared(new Date(controller.scheduledTime)).then((results) => console.log(`refresh ${results.join(" | ")}`)),
+    );
   },
 };

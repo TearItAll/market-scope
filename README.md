@@ -53,6 +53,25 @@ TradingView 不允許內嵌 TAIFEX 商品，台指期貨、小型台指期貨與
 
 這 6 檔保留原期貨標的（自選、「開啟完整圖表」仍指向期貨），內嵌圖表與底部行情總覽改用 `lib/market-catalog.ts` 的 `chartProxies`：OANDA:SPX500USD、OANDA:NAS100USD、OANDA:US30USD、OANDA:XAUUSD、TVC:USOIL、TVC:UKOIL，同樣實測可內嵌。頁面明示代替標的名稱，以及與期貨的基差、交易時段、換月差異。CME／ICE 官方行情需付費授權，未改為自繪圖表。
 
+## 共用快取與排程更新（2026-10-27）
+
+- Cloudflare KV（綁定 `CACHE`，namespace `market-scope-cache`）存放排程更新的新聞與行情，`lib/shared-cache.ts` 讀寫。只有排程會寫入，一般請求只讀，避免用完 KV 免費方案每日 1,000 次寫入。
+- 排程每 10 分鐘執行一次（`vite.config.ts` 的 `triggers.crons`，入口 `build/sites-worker.ts` 的 `scheduled`，邏輯在 `lib/refresh.ts`）。Workers 免費方案每次執行最多 50 個對外請求，所以工作依「第幾個 10 分鐘」輪流：
+  - 新聞：7 個批次，每個批次每 30 分鐘更新一次。
+  - 國際報價：每 20 分鐘。
+  - 台股收盤：每 30 分鐘。
+  - 市場總覽與國際一年日線：每小時。
+  - 每次執行 12–38 個請求，每日約 500 次寫入。
+- 新聞批次合併時，本次失敗的來源保留舊文章並標示 stale。
+- API 讀取順序：
+  - 記憶體快取（部分路由）。
+  - 新鮮的共用快取：新聞 35 分鐘、台股 40 分鐘、國際報價 25 分鐘、總覽與日線 70 分鐘。
+  - 即時讀取。
+  - 即時失敗時，使用任何時間的共用快取。
+  - 回應標頭 `X-Market-Cache` 標示資料來自哪一層。
+- 測試：`node tests/shared-cache.mjs`（假 KV 與假 fetch）。`tests/helpers/load.mjs` 是共用的 TypeScript 測試載入器。
+- 版本控管：本機 Git 倉庫（`main` 為基準）。
+
 ## 介面改版、統一市場介面與新聞擴充（2026-10-27）
 
 - **介面**：重寫為單一設計系統（`app/globals.css`），深色交易終端風格、Inter／Noto Sans TC、紅漲綠跌。原 `news.css`、`market-dashboard.css`、`taiwan-chart.tsx` 已移除；首頁、新聞中心、市場看板、ETF 面板、對話框全部改用新元件。瀏覽器保存格式（`market-scope-v1`、`market-scope-news-v1`、`market-scope-news-cache`）不變。
