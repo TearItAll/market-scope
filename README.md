@@ -99,3 +99,11 @@ TradingView 不允許內嵌 TAIFEX 商品，台指期貨、小型台指期貨與
 - 為了英文版也有台灣與能源新聞，新增 4 個英文來源：Focus Taiwan（中央社英文）、Google News 英文搜尋（Taiwan stocks、Semiconductors、Oil）。共 45 個頻道、8 批，排程每次執行的請求數仍在 50 以內。
 - 未加入 Taipei Times：RSS 只給紙本日期（當天 08:00），整批新聞會被當成同一時間甚至未來時間排在最前面。
 - 仍是中文的部分：證交所來源的個股與 ETF 名稱、基金基本資料（類別、追蹤指數、經理人），以及中文新聞本身。
+
+## 新增新聞來源與證交所公告爬蟲（2026-11-11）
+
+- 新增 8 個頻道，共 53 個、9 批：工商時報（證券、產業）、DIGITIMES、證交所最新公告（中、英文）、Investing.com、Seeking Alpha、聯準會新聞稿。排程每次執行最多約 40 個對外請求；KV 每天約 600 次寫入（免費額度 1,000）。
+- 證交所公告（`kind:'twse'`）：讀 `twse.com.tw/rwd/{zh,en}/news/newsList` JSON 前 30 筆，只取標題與日期，連結指回證交所公告頁；robots.txt 允許。日期只到日，時間取自公告 id（Hibernate uuid.hex 第 17–28 個字元是建立時間毫秒），落在公告日附近才採用，否則用當天 00:00（台北）。
+- `Feed.tz`：來源時間沒有時區時採用的時差。工商時報是台北時間（`+08:00`），Investing.com 是 UTC；未設定時當作 UTC（與 Workers 原本行為相同）。
+- 測過但未加入：天下雜誌 RSS 停在 2021 年；Nikkei Asia RSS 沒有時間；Reuters、AP、SEC 擋程式存取；Bloomberg、WSJ 有付費牆。PTT 股票板是論壇，沒有放進新聞。
+- Seeking Alpha 的 RSS 限個人、非商業使用；網站公開或商業化前要重新確認。
