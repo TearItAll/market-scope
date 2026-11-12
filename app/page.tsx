@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useMemo,useRef,useState,lazy,Suspense} from 'react';
-import {ArrowRight,ArrowUpRight,BarChart3,Bookmark,Check,Clock3,ExternalLink,Globe2,Languages,LayoutGrid,Newspaper,Radio,RefreshCw,Search,Star,TrendingUp,X} from 'lucide-react';
+import {ArrowRight,ArrowUpRight,BarChart3,Bookmark,Check,Clock3,Download,ExternalLink,Globe2,Languages,LayoutGrid,Newspaper,Radio,RefreshCw,Search,Star,TrendingUp,X} from 'lucide-react';
 import {curated,type Asset,type Category} from '@/lib/market-catalog';
 import marketSeed from '@/lib/home-quotes.json';
 import newsSeed from '@/lib/news-seed.json';
@@ -11,6 +11,9 @@ import type {GlobalQuote} from '@/lib/global-data';
 import {feeds,publishers,NEWS_BATCH_SIZE} from '@/lib/news-catalog';
 import {combineNewsResults} from '@/lib/news-merge';
 import {LANG_KEY,LangContext,assetName,feedName,publisherName,topicName,useLang,type Lang} from '@/lib/i18n';
+import SideNav from '@/components/side-nav';
+import TopBar from '@/components/top-bar';
+import {downloadCsv} from '@/lib/csv';
 import './globals.css';
 const MarketDashboard=lazy(()=>import('@/components/market-dashboard'));
 
@@ -29,7 +32,8 @@ const clockTime=(s:string|null)=>s?new Date(s).toLocaleTimeString('zh-TW',{timeZ
 // 相對時間只在瀏覽器掛載後計算（now=0 時不顯示），避免伺服器與瀏覽器渲染結果不同。
 const ago=(s:string|null,now:number,lang:Lang)=>{if(!s||!now)return '';const m=Math.round((now-Date.parse(s))/60000);if(lang==='en')return m<1?'just now':m<60?`${m}m ago`:m<1440?`${Math.round(m/60)}h ago`:`${Math.round(m/1440)}d ago`;return m<1?'剛剛':m<60?`${m} 分鐘前`:m<1440?`${Math.round(m/60)} 小時前`:`${Math.round(m/1440)} 天前`};
 const fmt=(n:number|null|undefined,d=2)=>n==null?'—':n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
-const pct=(n:number|null|undefined)=>n==null?'—':`${n>0?'+':''}${fmt(n)}%`;
+// 膠囊徽章用：↑ 2.80%／↓ 1.20%
+const badge=(n:number|null|undefined)=>n==null?'—':`${n>0?'↑ ':n<0?'↓ ':''}${fmt(Math.abs(n))}%`;
 const tone=(n:number|null|undefined)=>n==null?'flat':n>0?'up':n<0?'down':'flat';
 const hue=(s:string)=>[...s].reduce((h,c)=>(h*31+c.charCodeAt(0))%360,7);
 const labelOf=(name:string)=>publishers.find(p=>p.name===name)?.label??name.replace(/\s.*$/,'').slice(0,3).toUpperCase();
@@ -125,23 +129,32 @@ export default function Home(){
   <div className="foot"><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{a.topics.slice(0,2).map(tp=><span key={tp} className="tag">{topicName(tp,lang)}</span>)}{a.symbols.slice(0,1).map(s=><button key={s} className="sym-btn" onClick={()=>openMarket(s)}><TrendingUp size={11}/>{mentionName(s,lang)}</button>)}</div><span className="muted num" style={{fontSize:12}}>{formatTime(a.publishedAt,lang)}</span></div>
  </article>}
 
+ // 匯出目前清單（套用中的分類、語言、媒體與關鍵字）為 CSV
+ function exportNews(){const name=view==='saved'?'saved':view==='news'?'news':'overview';downloadCsv(`market-scope-${name}-${new Date().toISOString().slice(0,10)}.csv`,[[t('發布時間（台北）','Published (Taipei)'),t('標題','Title'),t('媒體','Outlet'),t('語言','Language'),t('分類','Topics'),t('連結','URL')],...articles.map(a=>[formatTime(a.publishedAt,lang,true),a.title,publisherName(a.publisher,lang),a.language,a.topics.map(tp=>topicName(tp,lang)).join(' / '),a.url])]);setNotice(t(`已匯出 ${articles.length} 篇`,`Exported ${articles.length} stories`))}
+ const loading=newsState==='loading'||quoteState==='loading';const failed=newsState==='error'||quoteState==='error';
+ const topStatus:'ready'|'loading'|'error'=loading?'loading':failed?'error':'ready';
+ const headActions=<div className="head-actions"><button className="btn" onClick={exportNews} disabled={!articles.length}><Download size={14}/>{t('匯出','Export')}</button><button className="btn primary" onClick={()=>setRefresh(r=>r+1)}><RefreshCw size={14} className={loading?'spin':''}/>{t('重新整理','Refresh')}</button></div>;
+ const navLabel=nav.find(n=>n.id===view)!;
+ const clockTimeOnly=clock.split(' ').at(-1)??'';
  const noSaved=view==='saved'&&!saved.length;
  const empty=<div className="card empty" style={{marginTop:16}}>{view==='saved'?<Bookmark size={28}/>:<Search size={28}/>}<h3>{noSaved?t('還沒有收藏的新聞','No saved stories yet'):t('沒有符合條件的新聞','No stories match these filters')}</h3><p>{noSaved?t('點新聞右側的書籤，就能在這裡稍後閱讀。','Tap the bookmark next to a story to read it here later.'):t('試試其他關鍵字、語言、媒體或分類。','Try another keyword, language, outlet or topic.')}</p><button className="btn sm" onClick={()=>{if(noSaved)navigate('news');else{setQuery('');setTopic('all');setLanguage(defaultLanguage);setPublisher('all')}}}>{noSaved?t('探索新聞','Browse news'):t('清除篩選','Clear filters')}<ArrowRight size={13}/></button>{!noSaved&&language!=='all'&&<button className="btn sm" onClick={()=>setLanguage('all')}>{t('顯示所有語言','Show all languages')}</button>}</div>;
 
  return <LangContext.Provider value={lang}><div className="app">
-  <header className="topbar">
-   <button className="brand" onClick={()=>navigate('overview')} aria-label={t('Market Scope 首頁','Market Scope home')}><span className="brand-mark"><TrendingUp size={17} strokeWidth={2.5}/></span><span style={{textAlign:'left'}}>Market Scope<small>NEWS · MARKETS</small></span></button>
-   <nav className="nav" aria-label={t('主選單','Main menu')}>{nav.map(n=><button key={n.id} className={view===n.id?'active':''} onClick={()=>navigate(n.id)} aria-current={view===n.id?'page':undefined}><n.icon size={15}/>{en?n.en:n.label}{n.id==='saved'&&saved.length>0&&<span className="count">{saved.length}</span>}</button>)}</nav>
-   <div className="top-tools"><span className="clock num">{clock} {t('台北','Taipei')}</span><button className="icon-btn lang-btn" onClick={()=>switchLang(en?'zh':'en')} aria-label={en?'切換為中文':'Switch to English'} title={en?'切換為中文':'Switch to English'} lang={en?'zh-Hant':'en'}><Languages size={14}/>{en?'中文':'EN'}</button><button className="icon-btn" onClick={()=>setShowSources(true)} aria-label={t('資料來源狀態','Source status')} title={t('資料來源狀態','Source status')}><Radio size={15}/></button><button className="icon-btn" onClick={()=>setRefresh(r=>r+1)} aria-label={t('更新新聞與行情','Refresh news and quotes')} title={t('更新新聞與行情','Refresh news and quotes')}><RefreshCw size={15} className={newsState==='loading'||quoteState==='loading'?'spin':''}/></button></div>
-  </header>
-  {view!=='markets'&&tickerItems.length>0&&<div className="ticker" aria-label={t('行情跑馬燈','Price ticker')}><div className="ticker-track">{[0,1].map(copy=><div key={copy} style={{display:'flex'}} aria-hidden={copy===1}>{tickerItems.map(it=><button key={it.id} className="tick" onClick={()=>openMarket(it.id)} tabIndex={copy?-1:0}><b>{it.name}</b><span className="num">{fmt(it.price)}</span><span className={`num ${tone(it.percent)}`}>{pct(it.percent)}</span></button>)}</div>)}</div></div>}
+  <SideNav items={nav.map(n=>({id:n.id,label:en?n.en:n.label,icon:n.icon,badge:n.id==='saved'?saved.length:undefined}))} active={view} onSelect={id=>navigate(id as View)} onHome={()=>navigate('overview')} label={t('主選單','Main menu')} homeLabel={t('Market Scope 首頁','Market Scope home')}/>
+  <div className="main-col">
+  <TopBar crumbs={['Market Scope',en?navLabel.en:navLabel.label]} searchPlaceholder={t('搜尋新聞、公司或關鍵字','Search news, companies, keywords')} searchLabel={t('搜尋新聞','Search news')} onSearch={q=>navigate(view==='saved'?'saved':'news',q)} status={topStatus} statusText={loading?t('更新中','Updating'):failed?t('部分為已保存資料','Partly saved data'):t(`已更新 ${clockTimeOnly}`,`Updated ${clockTimeOnly}`)} onStatus={()=>setShowSources(true)} statusLabel={t('資料來源狀態','Source status')}>
+   <span className="clock num">{clock} {t('台北','Taipei')}</span>
+   <button className="icon-btn lang-btn" onClick={()=>switchLang(en?'zh':'en')} aria-label={en?'切換為中文':'Switch to English'} title={en?'切換為中文':'Switch to English'} lang={en?'zh-Hant':'en'}><Languages size={14}/>{en?'中文':'EN'}</button>
+   <button className="icon-btn" onClick={()=>setShowSources(true)} aria-label={t('資料來源狀態','Source status')} title={t('資料來源狀態','Source status')}><Radio size={15}/></button>
+  </TopBar>
+  {view!=='markets'&&tickerItems.length>0&&<div className="ticker" aria-label={t('行情跑馬燈','Price ticker')}><div className="ticker-track">{[0,1].map(copy=><div key={copy} style={{display:'flex'}} aria-hidden={copy===1}>{tickerItems.map(it=><button key={it.id} className="tick" onClick={()=>openMarket(it.id)} tabIndex={copy?-1:0}><b>{it.name}</b><span className="num">{fmt(it.price)}</span><span className={`pill num ${tone(it.percent)}`}>{badge(it.percent)}</span></button>)}</div>)}</div></div>}
 
   <main className="page">
    {view==='markets'?<Suspense fallback={<div className="card empty"><RefreshCw size={22} className="spin"/><p>{t('正在載入市場看板…','Loading markets…')}</p></div>}><MarketDashboard key={initialAsset.symbol} initialAsset={initialAsset} updateKey={refresh} onNews={a=>navigate('news',newsFor(a))}/></Suspense>
 
    :view==='overview'?<>
-    <div className="page-head"><div><span className="eyebrow">Today</span><h1>{t('今日市場與新聞','Today’s markets & news')}</h1><p>{t(`${okSources} / ${data.sources.length} 個來源已更新 · ${data.articles.length} 篇近期報導`,`${okSources} / ${data.sources.length} sources updated · ${data.articles.length} recent stories`)}</p></div><span className="status-line"><span className={`dot ${newsState==='error'?'warn':newsState==='loading'?'idle':''}`}/>{newsState==='loading'?t('正在更新新聞來源','Updating news sources'):newsState==='error'?t('連線未完成・顯示已保存新聞','Connection incomplete · showing saved news'):data.stale?t('部分來源暫時無法更新','Some sources couldn’t update'):t('新聞來源已更新','News sources updated')}<button className="link-btn" onClick={()=>setShowSources(true)}>{t('來源狀態','Sources')}<ArrowRight size={12}/></button></span></div>
-    <div className="index-strip">{tiles.map(tl=>{const q=tl.kind==='tw'?quoteMap.get(tl.key):globalMap.get(tl.key);const sym=tl.kind==='tw'?`TWSE:${tl.key}`:tl.key;const date=q?q.date:'';const ccy=tl.kind==='tw'?'TWD':(q as GlobalQuote|undefined)?.currency??'';return <button key={tl.key} className="card index-tile" onClick={()=>openMarket(sym)}><div className="label"><span>{en?tl.en:tl.label}</span><span>{date}</span></div><strong className="num">{fmt(q?.close)}<small className="muted" style={{fontSize:12,fontWeight:500,marginLeft:6}}>{ccy}</small></strong><div className="chg num"><span className={tone(q?.percent)}>{pct(q?.percent)}</span><ArrowUpRight size={14} className="muted"/></div></button>})}</div>
+    <div className="page-head"><div><span className="eyebrow">Today</span><h1>{t('今日市場與新聞','Today’s markets & news')}</h1><p>{t(`${okSources} / ${data.sources.length} 個來源已更新 · ${data.articles.length} 篇近期報導`,`${okSources} / ${data.sources.length} sources updated · ${data.articles.length} recent stories`)}</p><span className="status-line"><span className={`dot ${newsState==='error'?'warn':newsState==='loading'?'idle':''}`}/>{newsState==='loading'?t('正在更新新聞來源','Updating news sources'):newsState==='error'?t('連線未完成・顯示已保存新聞','Connection incomplete · showing saved news'):data.stale?t('部分來源暫時無法更新','Some sources couldn’t update'):t('新聞來源已更新','News sources updated')}<button className="link-btn" onClick={()=>setShowSources(true)}>{t('來源狀態','Sources')}<ArrowRight size={12}/></button></span></div>{headActions}</div>
+    <div className="index-strip">{tiles.map(tl=>{const q=tl.kind==='tw'?quoteMap.get(tl.key):globalMap.get(tl.key);const sym=tl.kind==='tw'?`TWSE:${tl.key}`:tl.key;const date=q?q.date:'';const ccy=tl.kind==='tw'?'TWD':(q as GlobalQuote|undefined)?.currency??'';return <button key={tl.key} className="card index-tile" onClick={()=>openMarket(sym)}><div className="label"><span>{en?tl.en:tl.label}</span><span>{date}</span></div><strong className="num">{fmt(q?.close)}<small className="muted" style={{fontSize:12,fontWeight:500,marginLeft:6}}>{ccy}</small></strong><div className="chg num"><span className={`pill ${tone(q?.percent)}`}>{badge(q?.percent)}</span><ArrowUpRight size={14} className="muted"/></div></button>})}</div>
     <div className="overview-grid">
      <div className="stack">
       {lead&&<section className="card headline">
@@ -158,7 +171,7 @@ export default function Home(){
      <aside className="stack">
       <section className="card">
        <div className="card-head"><h2><BarChart3 size={15}/>{t('市場快照','Market snapshot')}</h2><span className="meta">{quoteState==='error'?t('部分為已保存資料','Some data is saved'):t('收盤／日線','Close / daily')}</span></div>
-       <div className="mini-list" style={{marginTop:12}}>{[...twTicker.slice(0,3).map(c=>({sym:`TWSE:${c}`,q:quoteMap.get(c),name:assetName({symbol:`TWSE:${c}`,name:quoteMap.get(c)?.name??c},lang),sub:c})),...globalTicker.map(s=>{const a=curated.find(a=>a.symbol===s);return {sym:s,q:globalMap.get(s),name:a?assetName(a,lang):s,sub:s.split(':')[1]}})].map(r=><button key={r.sym} className="mini-row" onClick={()=>openMarket(r.sym)}><span style={{minWidth:0}}><b>{r.name}</b><small className="num">{r.sub}</small></span><span className="num">{fmt(r.q?.close)}</span><span className={`pill num ${tone(r.q?.percent)}`}>{pct(r.q?.percent)}</span></button>)}</div>
+       <div className="mini-list" style={{marginTop:12}}>{[...twTicker.slice(0,3).map(c=>({sym:`TWSE:${c}`,q:quoteMap.get(c),name:assetName({symbol:`TWSE:${c}`,name:quoteMap.get(c)?.name??c},lang),sub:c})),...globalTicker.map(s=>{const a=curated.find(a=>a.symbol===s);return {sym:s,q:globalMap.get(s),name:a?assetName(a,lang):s,sub:s.split(':')[1]}})].map(r=><button key={r.sym} className="mini-row" onClick={()=>openMarket(r.sym)}><span style={{minWidth:0}}><b>{r.name}</b><small className="num">{r.sub}</small></span><span className="num">{fmt(r.q?.close)}</span><span className={`pill num ${tone(r.q?.percent)}`}>{badge(r.q?.percent)}</span></button>)}</div>
        <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:6,padding:14,borderTop:'1px solid var(--line)'}}>{(Object.keys(marketNames) as Category[]).map(c=><button key={c} className="btn sm" onClick={()=>openCategory(c)}>{marketNames[c][en?1:0]}</button>)}</div>
       </section>
       <section className="card">
@@ -175,7 +188,7 @@ export default function Home(){
    </>
 
    :<>
-    <div className="page-head"><div><span className="eyebrow">{view==='saved'?'Saved':'Newsroom'}</span><h1>{view==='saved'?t('稍後閱讀','Read later'):t('新聞中心','Newsroom')}</h1><p>{view==='saved'?t('收藏的報導保存在此瀏覽器。','Saved stories are kept in this browser.'):t(`${publishers.length} 家媒體 · ${feeds.length} 個頻道（RSS、鉅亨新聞列表與 Google 新聞）`,`${publishers.length} outlets · ${feeds.length} feeds (RSS, Anue news lists and Google News)`)}</p></div><span className="status-line"><span className={`dot ${newsState==='error'?'warn':newsState==='loading'?'idle':''}`}/>{newsState==='loading'?t('正在更新','Updating'):t(`取得時間 ${formatTime(data.retrievedAt,lang)}`,`Fetched ${formatTime(data.retrievedAt,lang)}`)}</span></div>
+    <div className="page-head"><div><span className="eyebrow">{view==='saved'?'Saved':'Newsroom'}</span><h1>{view==='saved'?t('稍後閱讀','Read later'):t('新聞中心','Newsroom')}</h1><p>{view==='saved'?t('收藏的報導保存在此瀏覽器。','Saved stories are kept in this browser.'):t(`${publishers.length} 家媒體 · ${feeds.length} 個頻道（RSS、鉅亨新聞列表與 Google 新聞）`,`${publishers.length} outlets · ${feeds.length} feeds (RSS, Anue news lists and Google News)`)}</p><span className="status-line"><span className={`dot ${newsState==='error'?'warn':newsState==='loading'?'idle':''}`}/>{newsState==='loading'?t('正在更新','Updating'):t(`取得時間 ${formatTime(data.retrievedAt,lang)}`,`Fetched ${formatTime(data.retrievedAt,lang)}`)}</span></div>{headActions}</div>
     <div className="news-layout">
      <aside className="filters">
       <div className="filter-group"><h4>{t('分類','Topic')}</h4><div className="filter-list"><button className={`filter-item ${topic==='all'?'active':''}`} onClick={()=>setTopic('all')}><span>{t('全部','All')}</span><small className="num">{langPool.length}</small></button>{(Object.keys(topicLabels) as NewsTopic[]).map(id=><button key={id} className={`filter-item ${topic===id?'active':''}`} onClick={()=>setTopic(id)}><span>{topicName(id,lang)}</span><small className="num">{topicCounts[id]}</small></button>)}</div></div>
@@ -193,6 +206,7 @@ export default function Home(){
   </main>
 
   <footer className="footer"><span>{t('MARKET SCOPE · 你的新聞與市場觀察室','MARKET SCOPE · Your news and markets desk')}</span><span>{t(`新聞：${publishers.length} 家媒體・${feeds.length} 個頻道`,`News: ${publishers.length} outlets · ${feeds.length} feeds`)} · {t('行情','Quotes')}: TWSE, TAIFEX, Yahoo Finance, TradingView · <button onClick={()=>setShowSources(true)}>{t('來源與時效','Sources & freshness')}</button></span></footer>
+  </div>
 
   <Reader article={read} onClose={()=>setRead(null)} onMarket={openMarket} onSave={toggleSave} saved={!!read&&isSaved(read)}/>
   <dialog ref={sourceRef} className="sheet" onClose={()=>setShowSources(false)} onClick={e=>{if(e.target===e.currentTarget)setShowSources(false)}} aria-labelledby="sources-title"><div className="sheet-inner" style={{position:'relative'}}>
