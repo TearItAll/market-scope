@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Activity,ArrowUpRight,BarChart3,Check,Droplets,Globe2,Info,Layers3,Newspaper,Plus,RefreshCw,Search,Star,X} from 'lucide-react';
+import {Activity,ArrowUpRight,BarChart3,Check,Download,Droplets,Globe2,Info,Layers3,Newspaper,Plus,RefreshCw,Search,Star,X} from 'lucide-react';
+import {downloadCsv} from '@/lib/csv';
 import seed from '@/lib/seed.json';
 import fundSeed from '@/lib/fund-seed.json';
 import overviewSeed from '@/lib/overview-seed.json';
@@ -28,6 +29,8 @@ const SYMBOL=/^[A-Z0-9_]+:[A-Z0-9._!-]+$/;
 const fmt=(n:number|null|undefined,d=2)=>n==null?'—':n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const signed=(n:number|null|undefined,d=2)=>n==null?'—':`${n>0?'+':''}${fmt(n,d)}`;
 const tone=(n:number|null|undefined)=>n==null?'flat':n>0?'up':n<0?'down':'flat';
+// 膠囊徽章：↑ 2.80%／↓ 1.20%
+const badge=(n:number|null|undefined)=>n==null?'—':`${n>0?'↑ ':n<0?'↓ ':''}${fmt(Math.abs(n))}%`;
 const short=(s:string)=>s.split(':')[1]??s;
 const isTW=(a:Asset)=>a.symbol.startsWith('TWSE:');
 const compact=(n:number|null|undefined,en=false)=>n==null?'—':en?(n>=1e9?`${fmt(n/1e9)}B`:n>=1e6?`${fmt(n/1e6)}M`:n>=1e4?`${fmt(n/1e3)}K`:fmt(n,0)):n>=1e8?`${fmt(n/1e8)} 億`:n>=1e4?`${fmt(n/1e4)} 萬`:fmt(n,0);
@@ -85,6 +88,10 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
  function toggleCompare(symbol:string){if(comparison.includes(symbol))setComparison(c=>c.filter(s=>s!==symbol));else if(comparison.length<3)setComparison(c=>[...c,symbol]);else setToast(t('最多比較 3 檔 ETF，請先移除其中一檔。','You can compare up to 3 ETFs. Remove one first.'))}
  function add(){const s=newSymbol.trim().toUpperCase();if(!SYMBOL.test(s)){setToast(t('請輸入「交易所:代碼」，例如 NASDAQ:AMD。','Enter EXCHANGE:SYMBOL, for example NASDAQ:AMD.'));return}const existing=all.find(a=>a.symbol===s);const a=existing??{symbol:s,name:newName.trim()||short(s),category,tag:'自訂標的'};if(!existing){if(custom.length>=40){setToast(t('最多新增 40 個自訂標的。','You can add up to 40 custom assets.'));return}setCustom(c=>[...c,a])}if(!saved(a)&&favorites.length<40)setFavorites(f=>[...f,a]);pick(a);setAddOpen(false);setNewName('');setNewSymbol('');setToast(yahooSymbol(s)||isTW(a)?t('已新增標的','Asset added'):t('已新增；此交易所改用 TradingView 圖表','Added; this exchange uses TradingView charts'))}
 
+ // 自選卡片的當日區間條：只用已取得報價的最高、最低與收盤
+ const dayRange=(a:Asset)=>{const q=isTW(a)?quoteMap.get(short(a.symbol)):globalMap.get(a.symbol);if(!q||q.high==null||q.low==null||q.close==null||q.high<=q.low)return null;return Math.min(100,Math.max(0,(q.close-q.low)/(q.high-q.low)*100))};
+ // 匯出目前清單（分類、搜尋、自選篩選與排序都套用）
+ function exportList(){downloadCsv(`market-scope-${query?'search':category}-${new Date().toISOString().slice(0,10)}.csv`,[[t('代碼','Symbol'),t('名稱','Name'),t('分類','Tag'),t('價格','Price'),t('漲跌','Change'),t('漲跌幅（%）','Change (%)'),t('成交量','Volume'),t('幣別','Currency'),t('資料日期','Date')],...directory.map(a=>{const r=rowFor(a);return [a.symbol,name(a),tagName(a.tag,lang),r?.close,r?.change,r?.percent,r?.volume,r?.currency,r?.date]})]);setToast(t(`已匯出 ${directory.length} 檔`,`Exported ${directory.length} assets`))}
  const market=markets.find(m=>m.id===category)!;
  const taifex=taifexProducts[selected.symbol];const native=isTW(selected);const yahoo=!native&&!taifex?yahooSymbol(selected.symbol):null;
  const useTV=!native&&!taifex&&(!yahoo||chartMode==='tv');
@@ -92,7 +99,7 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
  const head:Row|undefined=taifex?(latest.last?{close:latest.last.close,change:latest.previous?latest.last.close-latest.previous.close:null,percent:latest.previous?(latest.last.close/latest.previous.close-1)*100:null,volume:latest.last.volume,date:latest.last.date,currency:taifex.currency}:undefined):row;
  const valuation=overview.valuations.find(v=>v.code===short(selected.symbol));
  const proxy=chartProxies[selected.symbol];
- const tvConfig={autosize:true,symbol:proxy?.symbol??selected.symbol,interval:tvInterval,timezone:'Asia/Taipei',theme:'dark',style:'1',locale:en?'en':'zh_TW',backgroundColor:'#0a0d13',gridColor:'rgba(148,163,184,0.06)',allow_symbol_change:false,hide_top_toolbar:false,hide_side_toolbar:true,save_image:false,calendar:false,details:false,withdateranges:true,support_host:'https://www.tradingview.com'};
+ const tvConfig={autosize:true,symbol:proxy?.symbol??selected.symbol,interval:tvInterval,timezone:'Asia/Taipei',theme:'dark',style:'1',locale:en?'en':'zh_TW',backgroundColor:'#0e1640',gridColor:'rgba(255,255,255,0.06)',allow_symbol_change:false,hide_top_toolbar:false,hide_side_toolbar:true,save_image:false,calendar:false,details:false,withdateranges:true,support_host:'https://www.tradingview.com'};
  const stockQuotes=quotes.filter(q=>/^[1-9]\d{3}$/.test(q.code)&&q.change!==null);const adv=stockQuotes.filter(q=>q.change!>0).length,dec=stockQuotes.filter(q=>q.change!<0).length,unch=stockQuotes.filter(q=>q.change===0).length;
  const quoteDate=quotes.find(q=>q.date)?.date??'—';
  const sourceName=native?t('證交所','TWSE'):taifex?t('期交所','TAIFEX'):yahoo?'Yahoo Finance':'TradingView';
@@ -109,8 +116,8 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
 
  return <div>
   <div className="page-head">
-   <div><span className="eyebrow">Markets</span><h1>{query?t('跨市場搜尋','Search all markets'):t(`${market.name[0]}市場`,`${market.name[1]} markets`)}</h1><p>{market.subtitle[L]}</p></div>
-   <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}><span className="status-line"><span className={`dot ${dataState==='error'?'warn':dataState==='loading'?'idle':''}`}/>{native?t(`證交所收盤 ${quoteDate}`,`TWSE close ${quoteDate}`):taifex?t('期交所每日行情','TAIFEX daily data'):yahoo?t('Yahoo Finance 日線・可能延遲','Yahoo Finance daily · may be delayed'):t('TradingView 圖表','TradingView chart')}{dataState==='error'?t(' · 更新失敗，顯示已保存資料',' · update failed, showing saved data'):dataState==='loading'?t(' · 更新中',' · updating'):''}</span><button className="btn sm" onClick={()=>setInfoOpen(true)}><Info size={13}/>{t('資料說明','About the data')}</button><button className="btn sm" onClick={()=>setRefresh(r=>r+1)}><RefreshCw size={13} className={feed==='loading'||globalState==='loading'?'spin':''}/>{t('更新行情','Refresh quotes')}</button></div>
+   <div><span className="eyebrow">Markets</span><h1>{query?t('跨市場搜尋','Search all markets'):t(`${market.name[0]}市場`,`${market.name[1]} markets`)}</h1><p>{market.subtitle[L]}</p><span className="status-line"><span className={`dot ${dataState==='error'?'warn':dataState==='loading'?'idle':''}`}/>{native?t(`證交所收盤 ${quoteDate}`,`TWSE close ${quoteDate}`):taifex?t('期交所每日行情','TAIFEX daily data'):yahoo?t('Yahoo Finance 日線・可能延遲','Yahoo Finance daily · may be delayed'):t('TradingView 圖表','TradingView chart')}{dataState==='error'?t(' · 更新失敗，顯示已保存資料',' · update failed, showing saved data'):dataState==='loading'?t(' · 更新中',' · updating'):''}</span></div>
+   <div className="head-actions"><button className="btn" onClick={()=>setInfoOpen(true)}><Info size={14}/>{t('資料說明','About the data')}</button><button className="btn" onClick={exportList} disabled={!directory.length}><Download size={14}/>{t('匯出','Export')}</button><button className="btn primary" onClick={()=>setRefresh(r=>r+1)}><RefreshCw size={14} className={feed==='loading'||globalState==='loading'?'spin':''}/>{t('更新行情','Refresh quotes')}</button></div>
   </div>
   <div className="market-tabs">
    <div className="seg" role="tablist" aria-label={t('市場分類','Market')}>{markets.map(m=><button key={m.id} role="tab" aria-selected={category===m.id&&!query} className={category===m.id&&!query?'active':''} onClick={()=>switchCategory(m.id)}><span style={{display:'inline-flex',alignItems:'center',gap:6}}><m.icon size={13}/>{m.name[L]}</span></button>)}</div>
@@ -128,7 +135,8 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
       <button className={`watch-row ${selected.symbol===a.symbol?'active':''}`} onClick={()=>pick(a)}>
        <span className="avatar">{short(a.symbol).replace(/[!=].*$/,'').slice(0,4)}</span>
        <span style={{minWidth:0}}><b>{name(a)}</b><small>{short(a.symbol)} · {tagName(a.tag,lang)}</small></span>
-       <span className="px num">{r?<><span>{fmt(r.close)}</span><em className={tone(r.percent)}>{signed(r.percent)}%</em></>:<small>{taifexProducts[a.symbol]?t('期交所','TAIFEX'):yahooSymbol(a.symbol)?'—':t('圖表','Chart')}</small>}</span>
+       <span className="px num">{r?<><span>{fmt(r.close)}</span><em className={`pill ${tone(r.percent)}`}>{badge(r.percent)}</em></>:<small>{taifexProducts[a.symbol]?t('期交所','TAIFEX'):yahooSymbol(a.symbol)?'—':t('圖表','Chart')}</small>}</span>
+       {(()=>{const pos=dayRange(a);return pos==null?null:<span className="day-range" title={t('當日區間：最低 → 最高，圓點為收盤','Day range: low → high, dot marks the close')}><i style={{width:`${pos}%`}} className={tone(r?.percent)}/><b style={{left:`${pos}%`}}/></span>})()}
       </button>
       <button className={`star ${saved(a)?'on':''}`} onClick={()=>toggleFav(a)} aria-label={`${saved(a)?t('移除','Unwatch'):t('收藏','Watch')} ${name(a)}`}><Star size={12} fill={saved(a)?'currentColor':'none'}/></button>
       {a.category==='etf'&&category==='etf'&&<input type="checkbox" className="compare" checked={comparison.includes(a.symbol)} onChange={()=>toggleCompare(a.symbol)} aria-label={t(`比較 ${a.name}`,`Compare ${name(a)}`)} title={t('加入比較','Add to comparison')}/>}
@@ -148,7 +156,7 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
      <div className="quote-head">
       <div>
        <div className="title"><span className="avatar">{short(selected.symbol).replace(/[!=].*$/,'').slice(0,4)}</span><div><h2>{name(selected)}</h2><div className="sub"><span className="num">{selected.symbol}</span><span className="tag">{tagName(selected.tag,lang)}</span>{(taifex||isFutures(selected.symbol))&&<span className="tag accent">{t('連續近月','Front month')}</span>}</div></div></div>
-       <div className="price-row num"><strong>{fmt(head?.close)}</strong><span className="ccy">{head?.currency??(native?'TWD':'')}</span><span className={`chg ${tone(head?.change)}`}>{signed(head?.change)}（{signed(head?.percent)}%）</span></div>
+       <div className="price-row num"><strong>{fmt(head?.close)}</strong><span className="ccy">{head?.currency??(native?'TWD':'')}</span><span className={`chg ${tone(head?.change)}`}>{signed(head?.change)}</span><span className={`pill ${tone(head?.percent)}`}>{badge(head?.percent)}</span></div>
        <div className="price-meta">{head?t(`${native?'收盤':'日線'}日期 ${head.date} · ${sourceName}${yahoo?' · 可能延遲，最後一根可能尚未收盤':''}`,`${native?'Close':'Daily bar'} date ${head.date} · ${sourceName}${yahoo?' · may be delayed; the last bar may not be closed yet':''}`):useTV?t('價格與時間以下方 TradingView 圖表為準','See the TradingView chart below for price and time'):t('正在取得報價…','Loading quote…')}</div>
       </div>
       <div className="quote-actions">
@@ -157,7 +165,6 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
        <a className="btn" href={native?'https://mis.twse.com.tw/stock/index.jsp':taifex?'https://mis.taifex.com.tw/futures/':tvLink(selected.symbol)} target="_blank" rel="noopener noreferrer" aria-label={t('開啟外部完整行情','Open full quote on the source site')}><ArrowUpRight size={14}/>{native?t('證交所','TWSE'):taifex?t('期交所','TAIFEX'):t('完整圖表','Full chart')}</a>
       </div>
      </div>
-     <dl className="stats num" style={{margin:0}}>{stats.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
      {yahoo&&<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,padding:'14px 18px 0',flexWrap:'wrap'}}><div className="seg" role="group" aria-label={t('圖表來源','Chart source')}><button className={chartMode==='native'?'active':''} onClick={()=>setChartMode('native')}>{t('平台圖表','Built-in chart')}</button><button className={chartMode==='tv'?'active':''} onClick={()=>setChartMode('tv')}>TradingView</button></div>{chartMode==='tv'&&<div className="seg">{intervals.map(([v,label])=><button key={v} className={tvInterval===v?'active':''} onClick={()=>setTvInterval(v)}>{label}</button>)}</div>}</div>}
      {useTV?<div style={{padding:'0 18px 18px'}}>
       {!yahoo&&<div className="seg" style={{marginTop:14}}>{intervals.map(([v,label])=><button key={v} className={tvInterval===v?'active':''} onClick={()=>setTvInterval(v)}>{label}</button>)}</div>}
@@ -167,6 +174,8 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
      </div>
      :<PriceChart key={selected.symbol} code={native?short(selected.symbol):taifex?taifex.id:selected.symbol} name={name(selected)} refresh={refresh} source={native?'twse':taifex?'taifex':'yahoo'} unit={taifex||isFutures(selected.symbol)?'contracts':'shares'} onLatest={taifex?onLatest:undefined}/>}
     </section>
+
+    <dl className="metrics num" aria-label={t('關鍵指標','Key metrics')}>{stats.map(([k,v])=><div key={k} className="card metric-tile"><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 
     {category==='etf'&&<><FundFacts asset={selected} funds={funds} refresh={refresh}/><FundCompare selected={comparison} onChange={setComparison} assets={all} funds={funds} quotes={quotes} prices={Object.fromEntries(global.map(g=>[g.symbol,{close:g.close,date:g.date,currency:g.currency}]))} refresh={refresh}/></>}
    </div>
@@ -189,7 +198,7 @@ export default function MarketDashboard({initialAsset,onNews,updateKey=0}:{initi
    <div className="callout info"><BarChart3 size={14}/><span>{en?<><b>Taiwan stocks and ETFs</b>: TWSE daily closes and trading history. Candles use raw traded prices, not adjusted for dividends or splits. Trading date {quoteDate}; last fetched {new Date(retrievedAt).toLocaleString('en-US',{timeZone:'Asia/Taipei',hour12:false})} (Taipei).</>:<><b>台股與台灣 ETF</b>：證交所每日收盤與歷史成交資料；K 線依原始成交價計算，未還原除權息與分割。資料交易日期 {quoteDate}，最近取得 {new Date(retrievedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}（台北）。</>}</span></div>
    <div className="callout info"><Activity size={14}/><span>{en?<><b>Taiwan futures</b>: TAIFEX daily data for the nearest monthly contract in the regular session. The close is the last trade, not the settlement price, and it isn’t a live intraday quote.</>:<><b>台灣期貨</b>：期交所每日行情，取一般交易時段最近到期的月契約；收盤為最後成交價，非結算價，不是盤中即時報價。</>}</span></div>
    <div className="callout info"><Globe2 size={14}/><span>{en?<><b>US stocks, US ETFs, global futures and oil</b>: Yahoo Finance daily bars (unofficial endpoint, may be delayed 15+ minutes); futures are continuous front-month contracts. When Yahoo is unavailable, saved data stays on screen, and you can switch to the TradingView chart. CME/ICE futures show a CFD or spot gold on TradingView instead.</>:<><b>美股、美國 ETF、國際期貨與原油</b>：Yahoo Finance 日線（非官方端點，可能延遲 15 分鐘以上）；期貨為連續近月合約。Yahoo 無法取得時保留已保存資料，也可切換 TradingView 圖表；CME／ICE 期貨在 TradingView 以差價合約或黃金現貨代替。</>}</span></div>
-   <div className="callout"><Info size={14}/><span>{t('自選標的保存在此裝置的瀏覽器，不會跨裝置同步。台灣慣例紅漲綠跌。','Your watchlist is saved in this browser and doesn’t sync across devices. Colors follow the Taiwan convention: red is up, green is down.')}</span></div>
+   <div className="callout"><Info size={14}/><span>{t('自選標的保存在此裝置的瀏覽器，不會跨裝置同步。漲為綠色、跌為紅色。','Your watchlist is saved in this browser and doesn’t sync across devices. Green is up, red is down.')}</span></div>
   </div></dialog>
 
   {toast&&<div className="toast" role="status"><Check size={15}/>{toast}</div>}

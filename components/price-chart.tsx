@@ -66,7 +66,7 @@ export default function PriceChart({code,name,refresh,source='twse',unit='shares
 
  return <div className="chart">
   <div className="chart-tools">
-   <div className="seg" role="group" aria-label={t('區間','Range')}>{[[1,'1M'],[3,'3M'],[6,'6M'],[12,'1Y']].map(([v,label])=><button key={v} className={range===v?'active':''} onClick={()=>setRange(Number(v))}>{label}</button>)}</div>
+   <div className="chip-group" role="group" aria-label={t('區間','Range')}>{[[1,'1M'],[3,'3M'],[6,'6M'],[12,'1Y']].map(([v,label])=><button key={v} className={`chip ${range===v?'active':''}`} aria-pressed={range===v} onClick={()=>setRange(Number(v))}>{label}</button>)}</div>
    <div className="group">
     <div className="seg" role="group" aria-label={t('週期','Interval')}>{([['D','日','D'],['W','週','W'],['M','月','M']] as const).map(([v,zh,e])=><button key={v} className={interval===v?'active':''} onClick={()=>{setInterval(v);setHover(null);setVisible(null)}}>{en?e:`${zh}K`}</button>)}</div>
     <div className="seg" role="group" aria-label={t('圖表樣式','Chart style')}><button className={style==='candle'?'active':''} onClick={()=>setStyle('candle')} title={t('K 線','Candles')} aria-label={t('K 線','Candles')}><CandlestickChart size={14}/></button><button className={style==='line'?'active':''} onClick={()=>setStyle('line')} title={t('收盤折線','Close line')} aria-label={t('收盤折線','Close line')}><LineChart size={14}/></button></div>
