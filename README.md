@@ -119,3 +119,10 @@ TradingView 不允許內嵌 TAIFEX 商品，台指期貨、小型台指期貨與
 - 市場頁：自選改成卡片，附漲跌膠囊（↑ 2.24%）與當日區間條（最低 → 最高，圓點是收盤，用現有的開高低收計算）；圖表區間改成 1M／3M／6M／1Y 膠囊；開盤、最高、本益比等指標移到圖表下方，改成大數字。
 - 沒做的：SEC 文件卡與 AI 洞察卡需要新的資料來源（EDGAR、AI 模型），不在這次「只改介面」的範圍；市值、營收成長目前沒有資料；1D 需要盤中資料。通知與頭像因為沒有帳號系統先不放。
 - GSAP 用 3.15.0（3.15.1 發布未滿兩週）。
+
+## 授權
+
+程式碼以 [MIT 授權](LICENSE) 釋出。
+
+- 第三方檔案保留各自的授權：`build/sites-vite-plugin.ts`（見 `build/sites-vite-plugin.LICENSE`，MIT）、`vendor/shadcn-tailwind-4.13.0.css`（見 `vendor/shadcn-tailwind-4.13.0.LICENSE.md`，MIT）。
+- 新聞標題、摘要與行情資料屬於各來源（媒體、證交所、期交所、Yahoo Finance 等），不在 MIT 授權範圍內；`lib/` 裡的快照檔只是方便離線顯示。使用這些資料請遵守各來源的條款，例如 Seeking Alpha 的 RSS 限個人、非商業使用。
